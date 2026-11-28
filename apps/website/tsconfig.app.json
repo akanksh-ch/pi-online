@@ -23,7 +23,6 @@
     "noFallthroughCasesInSwitch": true,
 
     /* tailwind */
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"
