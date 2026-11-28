@@ -10,8 +10,10 @@
     "preview": "vp preview"
   },
   "dependencies": {
+    "@tailwindcss/vite": "catalog:",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tailwindcss": "catalog:"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
