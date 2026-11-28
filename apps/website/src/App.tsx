@@ -1,8 +1,11 @@
+import { ButtonDemo } from "./ButtonDemo";
+import { ThemeProvider } from "./components/theme-provider";
+
 function App() {
   return (
-    <>
-      <h1>Hello world!</h1>
-    </>
+    <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+      <ButtonDemo />
+    </ThemeProvider>
   );
 }
 
