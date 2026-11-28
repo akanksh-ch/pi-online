@@ -26,21 +26,21 @@ Monorepo (`pnpm`, TypeScript):
 - One project = one `docker compose` stack: a `harness` container and a `db` container (Postgres, dev and prod).
 - The harness server spawns `pi --mode rpc` as a child, as user `agent`. Pi's bash tools and the app dev server run as `agent` too. The server runs as root, so the agent cannot modify it. Pi restarts without restarting the container.
 - No Docker socket and no `Sandbox` interface. Starting a project is outside the image: `docker compose up` locally, one platform service per project in cloud.
-- Volumes: `workspace` (`/workspace`), `pi-home` (`/home/agent/.pi`, credentials), `data` (`/data`, event log), `pgdata`.
+- Volumes: `workspace` (`/workspace`), `pi-home` (`/home/agent/.pi`, credentials and pi sessions), `pgdata`. No harness-owned volume: layout JSON lives in browser `localStorage` for v1.
 - `/workspace` is the agent's working directory. The agent has the git CLI and clones, commits, and pushes as it needs. No `REPO_URL`, no seeding script.
 - Pushing and cloning private repos needs a GitHub token. Not set up yet.
 - Each project is its own URL (`localhost:8080`). No multi-project dashboard in v1.
 
 ### Server and socket
 
-- One WebSocket per project. Messages carry a channel tag (`agent`, `login`, later `term`, `files`) and a monotonically increasing sequence ID.
-- The server proxies pi RPC events to the `agent` channel and stores them in an append-only log in the project volume.
-- On reconnect, the client sends the last sequence ID per channel. The server replays from the log.
+- One WebSocket per project. Messages carry a channel tag (`agent`, `login`, later `term`, `files`).
+- The server proxies pi RPC events to the `agent` channel. It keeps no log of its own. Pi's session file in `~/.pi/agent/sessions` is the durable record.
+- On reconnect, the client sends the last entry ID it saw. The server calls pi's `get_entries` with `since` and replays the missed entries. Text that was mid-stream when the connection dropped is picked up from the finished turn. This is untested.
 - Terminal (later): separate pty channel with a ring buffer (about 1 MB) for scrollback.
 
 ### Web app
 
-- `dockview` with a default two-pane preset. Panels stay mounted (`renderer: 'always'`) so iframes do not reload. Layout JSON is saved per project.
+- `dockview` with a default two-pane preset. Panels stay mounted (`renderer: 'always'`) so iframes do not reload. Layout JSON is saved in browser `localStorage` per project.
 - Preview widget: an iframe to the project's dev server, plus URL bar, reload button, and a resizable frame for phone sizes.
 - An overlay covers the iframe during drag-resize, because iframes swallow mouse events.
 - Each widget resizes through a `ResizeObserver` (xterm uses the `fit` addon).
@@ -123,7 +123,7 @@ Goal: pi chat works in a container.
 2. Server starts, spawns pi RPC as `agent`, serves the web app.
 3. Web chat widget streams pi events over the project socket.
 4. Login flow in the chat widget (generic prompt and event renderers), then `/reload-auth`.
-5. Reconnect replay from the event log.
+5. Reconnect replay through `get_entries` with `since`.
 
 Out of scope for milestone 1: preview, Postgres wiring, terminal, editor, layout persistence, deploy, git undo, template.
 
