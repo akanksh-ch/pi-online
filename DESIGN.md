@@ -2,7 +2,7 @@
 
 A browser harness around [pi](https://github.com/earendil-works/pi) for non-technical users. Users describe an app in chat. The app builds live next to the chat. Advanced users can open a terminal, editor, and file tree as extra widgets.
 
-Status: design agreed, nothing built. Decisions below come from a design review. Spike results are marked **(tested)** or **(untested)**.
+Status: design agreed, only `docker-compose.yml` written. Decisions below come from a design review. Spike results are marked **(tested)** or **(untested)**.
 
 ## Product
 
@@ -15,18 +15,21 @@ Status: design agreed, nothing built. Decisions below come from a design review.
 
 Monorepo (`pnpm`, TypeScript):
 
-- `apps/server`: Node, `ws`, `dockerode`, pi RPC client, login runner.
+- `apps/server`: Node, `ws`, pi RPC client, login runner, static web server, dev-server reverse proxy.
 - `apps/web`: Vite, React, `dockview`, xterm.js (later).
 - `packages/protocol`: shared message types.
-- `images/workspace`: Dockerfile with pi, Node, git, Playwright + Chromium, the app template, and the reload extension.
+- `docker-compose.yml` (root): one project = one compose stack. It is the only Docker file for now.
+- The `harness` image (server, built web app, pi, git, Playwright + Chromium, reload extension) is not written yet. How it gets built and published is open.
 
 ### Per-project runtime
 
-- One workspace container per project. Pi runs in RPC mode in it as a separate process. Pi's bash terminals are further separate processes.
-- One Postgres container per project, same lifecycle as the workspace container. Postgres is used in dev and prod.
-- Volumes per project: `/workspace` (code), Postgres data, and one credentials volume mounted at `~/.pi` (see Credentials).
-- Containers stop when idle and restart on open. State lives in volumes, not live processes.
-- `Sandbox` interface in the server (create, start, stop, exec, proxy port). One implementation: `DockerSandbox`. Cloud later adds another implementation or a deploy of the same one on a VM.
+- One project = one `docker compose` stack: a `harness` container and a `db` container (Postgres, dev and prod).
+- The harness server spawns `pi --mode rpc` as a child, as user `agent`. Pi's bash tools and the app dev server run as `agent` too. The server runs as root, so the agent cannot modify it. Pi restarts without restarting the container.
+- No Docker socket and no `Sandbox` interface. Starting a project is outside the image: `docker compose up` locally, one platform service per project in cloud.
+- Volumes: `workspace` (`/workspace`), `pi-home` (`/home/agent/.pi`, credentials), `data` (`/data`, event log), `pgdata`.
+- `/workspace` is the agent's working directory. The agent has the git CLI and clones, commits, and pushes as it needs. No `REPO_URL`, no seeding script.
+- Pushing and cloning private repos needs a GitHub token. Not set up yet.
+- Each project is its own URL (`localhost:8080`). No multi-project dashboard in v1.
 
 ### Server and socket
 
@@ -44,26 +47,24 @@ Monorepo (`pnpm`, TypeScript):
 
 ### Preview routing
 
-- Each project gets a hostname: `<project>.localhost` locally, `<project>.preview.<domain>` in cloud.
-- Local: `*.localhost` resolves to 127.0.0.1 in modern browsers. No DNS, no TLS.
-- Cloud: one wildcard DNS record, a wildcard TLS certificate (DNS-01 challenge), and a reverse proxy that looks up `Host` and forwards to the container. The proxy must forward WebSocket upgrades or HMR breaks.
-- Proxy choice (Caddy or a small Node `http-proxy` in the server) is open. The Node proxy is simpler because routes are dynamic.
-- Strip `X-Frame-Options` and CSP `frame-ancestors` for the preview origin.
+- The dev server runs in the same container as the harness server. The server reverse-proxies to `localhost:3000` and must forward WebSocket upgrades or HMR breaks.
+- The iframe needs a different origin from the harness UI. Local: port 3000 is published, so the preview is `localhost:3000`. Cloud: the platform gives each project its own hostname, plus a second hostname or port for the preview.
+- Strip `X-Frame-Options` and CSP `frame-ancestors` on the preview.
 
 ## Agent and template
 
-- One opinionated stack: Next.js, Drizzle, Postgres.
-- The template ships an `AGENTS.md`. It tells the agent how to start the dev server detached, check the port, run migrations, test with the browser, and commit.
+- One opinionated stack: Next.js, Drizzle, Postgres. The agent scaffolds it in `/workspace`. How the template and `AGENTS.md` reach the agent is open.
+- `AGENTS.md` It tells the agent how to start the dev server detached, check the port, run migrations, test with the browser, and commit.
 - The agent runs the dev server itself. It starts it detached through pi's bash tool. This is untested. Verify in milestone 2. If flaky, add a harness supervisor.
-- The agent has Playwright + Chromium in the workspace image to screenshot and click its own preview. This is separate from the preview iframe, which the user uses directly.
-- Git: commit every agent turn (hidden undo history in a "Versions" list), push on every commit.
+- The agent has Playwright + Chromium in the image to screenshot and click its own preview. This is separate from the preview iframe, which the user uses directly.
+- Git: the agent commits every turn (hidden undo history in a "Versions" list) and pushes on every commit. `AGENTS.md` instructs this. Nothing enforces it yet.
 
 ## Credentials and login
 
-- Pi reads credentials from `auth.json` in `~/.pi`. Pi will not run without it.
-- `~/.pi` is a separate named Docker volume. The workspace container and the server both mount it.
+- Pi reads credentials from `auth.json` in `~/.pi` (`/home/agent/.pi`). Pi will not run without it.
+- `~/.pi` is a separate named volume (`pi-home`) in the same container as the server. The server runs as root, so after login it must `chown agent` the file.
 - Credentials are readable by the agent in the container. Accepted for v1. Later option: an LLM proxy so the container never holds the real key.
-- Keep `~/.pi` out of any git repo (it is not under `/workspace`; also add a global gitignore).
+- Keep `~/.pi` out of any git repo. It is not under `/workspace`. A system-wide gitignore for `.pi/`, `auth.json`, `.env` in the image is planned.
 
 ### Login flow (tested up to the code prompt)
 
@@ -82,7 +83,7 @@ Tested with Anthropic: `select` (browser or copy-code), `auth_url`, then `manual
 ### Reload after login (tested)
 
 - A running pi does not see a new `auth.json` until reload. `get_available_models` stayed at 0 after 6 seconds.
-- Built-in `/reload` is TUI-only. The workspace image ships an extension in `~/.pi/agent/extensions/` that registers `/reload-auth` and calls `ctx.reload()`.
+- Built-in `/reload` is TUI-only. The image will ship this extension outside `~/.pi` (the credentials volume would hide it), for example `/opt/pi-extensions/reload-auth.ts`. The server starts pi with `-e` for it. It registers `/reload-auth` and calls `ctx.reload()`.
 - Sending `/reload-auth` as an RPC `prompt` returns `disposition: "handled"`. Afterward, models appear and `set_model` works. The conversation is kept.
 - Mid-conversation re-login (expired token) is untested.
 
@@ -118,13 +119,13 @@ export default function (pi) {
 
 Goal: pi chat works in a container.
 
-1. Workspace image with pi, the reload extension, and a stub template.
-2. Server creates a project: volumes, container, pi RPC process.
+1. `harness` image and `docker-compose.yml` (compose drafted, image not written).
+2. Server starts, spawns pi RPC as `agent`, serves the web app.
 3. Web chat widget streams pi events over the project socket.
 4. Login flow in the chat widget (generic prompt and event renderers), then `/reload-auth`.
 5. Reconnect replay from the event log.
 
-Out of scope for milestone 1: preview, Postgres wiring, terminal, editor, layout persistence, deploy, git undo.
+Out of scope for milestone 1: preview, Postgres wiring, terminal, editor, layout persistence, deploy, git undo, template.
 
 ## Milestone 2 (next)
 
@@ -142,4 +143,7 @@ Secrets panel, auth inside built apps, payments, custom domains, sharing links, 
 4. Login only tested for Anthropic up to the code prompt.
 5. Lock behavior on a real Docker volume is untested.
 6. Mid-conversation re-login and reload are untested.
-7. Playwright + Chromium adds about 400 MB to the workspace image.
+7. Playwright + Chromium adds about 400 MB to the image.
+8. Agent shares a container with the harness server. Root-owned server files and a separate `agent` user mitigate this. Untested.
+9. `docker-compose.yml` is untested and the `harness` image does not exist: no server code yet.
+10. The agent has no GitHub token, so it cannot push or clone private repos yet.

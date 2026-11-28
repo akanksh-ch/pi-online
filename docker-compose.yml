@@ -1,0 +1,40 @@
+# One project = this stack. Run: docker compose up
+# Reset everything: docker compose down -v (deletes code, chat, credentials, DB)
+
+services:
+  # Web UI (:8080), server, pi RPC (as user agent), Chromium, and the app dev server (:3000).
+  harness:
+    build: .
+    ports:
+      - "8080:8080"
+      - "3000:3000"
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://app:app@db:5432/app
+    volumes:
+      - workspace:/workspace    # agent's working dir; it runs git itself
+      - pi-home:/home/agent/.pi # credentials and sessions, outside the repo
+      - data:/data              # event log for reconnect replay
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Postgres in dev and prod.
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  workspace:
+  pi-home:
+  data:
+  pgdata:
