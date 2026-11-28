@@ -1,8 +1,5 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins } from "vite-plus";
-import path from "path"
-import tailwindcss from "@tailwindcss/vite"
-
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -30,10 +27,5 @@ export default defineConfig({
       },
     ],
   },
-  plugins: lazyPlugins(() => [react(), tailwindcss()]),
-  resolve: {
-      alias: {
-        "@": path.resolve(__dirname, "./src"),
-      },
-    },
+  plugins: lazyPlugins(() => [react()]),
 });

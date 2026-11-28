@@ -10,17 +10,8 @@
     "preview": "vp preview"
   },
   "dependencies": {
-    "@base-ui/react": "catalog:",
-    "@fontsource-variable/inter": "catalog:",
-    "@tailwindcss/vite": "catalog:",
-    "class-variance-authority": "catalog:",
-    "cn": "catalog:",
-    "lucide-react": "catalog:",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "shadcn": "catalog:",
-    "tailwindcss": "catalog:",
-    "tw-animate-css": "catalog:"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
